@@ -1,0 +1,50 @@
+name: Build Challenges
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Unzip project
+        run: |
+          ZIP="Challenges.zip"
+          if [ ! -f "$ZIP" ]; then ZIP=$(ls *.zip | head -n 1); fi
+          echo "Using $ZIP"
+          mkdir -p project
+          unzip -q "$ZIP" -d project
+          POM=$(find project -name pom.xml | head -n 1)
+          echo "PROJECT_DIR=$(dirname "$POM")" >> "$GITHUB_ENV"
+
+      - name: Build JAR
+        run: mvn -B -f "$PROJECT_DIR/pom.xml" clean package
+
+      - name: Zip resource pack
+        run: |
+          cd "$PROJECT_DIR/resourcepack"
+          zip -r "$GITHUB_WORKSPACE/Challenges-ResourcePack.zip" .
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SHA1=$(sha1sum Challenges-ResourcePack.zip | cut -d' ' -f1)
+          gh release create "build-${{ github.run_number }}" \
+            "$PROJECT_DIR/target/Challenges.jar" \
+            Challenges-ResourcePack.zip \
+            --title "Challenges build ${{ github.run_number }}" \
+            --notes "Resource pack SHA-1: $SHA1"
